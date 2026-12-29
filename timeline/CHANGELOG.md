@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- Start with the footage, then switch between encounters, the field guide and
+  the day's events. Keep time navigation, playback and delivery evidence close
+  to the scene.
+
 ## 0.1.4
 
 - Make the whole species heading tappable in the field guide, even for a short

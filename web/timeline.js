@@ -232,6 +232,18 @@ export function incidents(data, until = data.now) {
   return items.sort((a, b) => b.at - a.at);
 }
 
+// A camera may be evidence for both an access event and a delivery. Never
+// surface an unrelated, future, or duplicate clip as a second occurrence.
+export function recordingTrail(events, from, until) {
+  const clips = new Map();
+  for (const event of events) {
+    for (const clip of event.clips || []) {
+      if (clip.at >= from && clip.at <= until) clips.set(clip.id, clip);
+    }
+  }
+  return [...clips.values()].sort((a, b) => b.at - a.at);
+}
+
 export function findEvents(events, text) {
   const words = text
     .toLowerCase()

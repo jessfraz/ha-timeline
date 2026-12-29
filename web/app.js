@@ -1,6 +1,8 @@
 import {
   mountAppShell,
   mountNavigation,
+  createViewMenu,
+  setButtonIcon,
   createAppNavigation,
   createImageLoader,
   setButtonBusy,
@@ -17,6 +19,7 @@ import {
   incidents,
   parcels,
   findEvents,
+  recordingTrail,
   solarTime,
   overnight,
   visibleWildlife,
@@ -45,6 +48,7 @@ let data,
   navigation;
 let showVisitFilters = false,
   showEventFilters = false;
+let featuredId = null;
 let pageLimit = 24,
   wildlifePeriod = "all",
   speciesFilter = "",
@@ -103,7 +107,7 @@ function title(text, summary) {
   return el(
     "div",
     "intro",
-    el("h1", "", text),
+    el("h1", embedded ? "kit-visually-hidden" : "", text),
     summary ? paragraph(summary) : null,
   );
 }
@@ -194,11 +198,11 @@ function refreshLinks() {
       routing.go(id);
     },
   });
+  if (embedded) createViewMenu(nav, { actions: [refresh] });
 }
 const refresh = button("Refresh", () => load());
 const shell = mountAppShell({
   viewBar: document.querySelector("nav"),
-  refresh,
   name: "Timeline",
   header: document.querySelector("header"),
   footer: document.querySelector("footer"),
@@ -208,6 +212,8 @@ const shell = mountAppShell({
   actions: [refresh],
   status: "Connecting…",
 });
+const embedded = Boolean(document.querySelector(".kit-view-bar"));
+const tools = document.querySelector(".header-actions");
 const routing = createAppNavigation({
   scope: "timeline",
   parse: (path) =>
@@ -286,6 +292,8 @@ function render() {
   stopLive();
   loader.reset();
   content.replaceChildren();
+  if (embedded) tools.replaceChildren();
+  content.dataset.view = active;
   document.title = tabs[active].title + " · Timeline";
   if (!data.status.history.updated && !data.status.history.problem)
     content.append(paragraph("Reading Home Assistant…"));
@@ -491,63 +499,110 @@ function thumb(c, eager = false) {
     eager,
   });
 }
-function tile(g, hero = false) {
-  const c = g.best,
-    name = g.named
-      ? cap(g.name)
-      : g.name
-        ? "Likely " + g.name
-        : "Unidentified animal";
-  const b = button(
-    "",
-    (el) => play(g.clips, 0, el),
-    "shot" + (hero ? " lead" : ""),
-  );
-  b.dataset.clip = c.id;
-  b.setAttribute("aria-label", "Play " + name + " · " + date(g.at));
-  const frame = el(
-    "div",
-    "image",
-    thumb(c, hero),
-    el(
-      "span",
-      "play",
-      "▶ " +
-        (g.clips.length > 1
-          ? count(g.clips.length, "clip")
-          : duration(c.duration || 1)),
-    ),
-  );
-  if (g.saved) frame.append(el("span", "saved", "★ Saved"));
-  const names = [...new Set(g.clips.map((x) => cam(x.camera)))].join(" → ");
-  const extra = [
-    g.count > 1 ? "Up to " + g.count + " in frame" : "",
-    solarTime(g.at, data.changes),
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  b.append(
-    frame,
-    el(
-      "div",
-      "caption",
-      short(date(g.at)),
-      el("strong", "", name),
-      el("span", "camera", names),
-      extra ? short(extra) : null,
-    ),
-  );
-  return b;
+function visitName(group) {
+  return group.named ? cap(group.name)
+    : group.name ? "Likely " + group.name : "Unidentified animal";
 }
+
+function feature(clip, name, subtitle, clips, saved) {
+  const index = clips.findIndex((item) => item.id === clip.id);
+  const action = button("", (opener) => play(clips, Math.max(0, index), opener), "shot lead");
+  action.dataset.clip = clip.id;
+  action.setAttribute("aria-label", "Play " + name + " · " + subtitle);
+  const frame = el(
+    "div", "image", thumb(clip, true),
+    el("span", "play", "▶ " + (clips.length > 1
+      ? count(clips.length, "clip") : duration(clip.duration || 1))),
+  );
+  if (saved) frame.append(el("span", "saved", "★ Saved"));
+  action.append(
+    frame,
+    el("div", "caption", el("strong", "", name), short(subtitle)),
+  );
+  return action;
+}
+
+// Browsing is separate from playback. Keep the strip mounted when choosing
+// another still so keyboard focus and the scroll position stay in place.
+function strip(items, selected, describe, select, more) {
+  const row = el("div", "filmstrip");
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", "Recording previews");
+  for (const item of items) {
+    const clip = item.best || item;
+    const choice = button("", (target) => {
+      for (const option of row.querySelectorAll("[aria-pressed]"))
+        option.setAttribute("aria-pressed", String(option === target));
+      select(item);
+      target.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }, "frame");
+    const text = describe(item);
+    choice.append(thumb(clip), short(clock(item.at)));
+    choice.dataset.preview = clip.id;
+    choice.setAttribute("aria-label", text);
+    choice.title = text;
+    choice.setAttribute("aria-pressed", String(clip.id === selected));
+    row.append(choice);
+  }
+  if (more) row.append(button("Show more", more, "quiet"));
+  return row;
+}
+function revealFrame(row) {
+  const target = row.querySelector('[aria-pressed="true"]');
+  if (!target) return;
+  if (row.scrollHeight > row.clientHeight + 1) {
+    row.scrollTop = Math.max(0, target.offsetTop - row.clientHeight / 2);
+  } else if (target !== row.firstElementChild) {
+    row.scrollLeft = Math.max(0, target.offsetLeft - row.clientWidth / 2 + target.offsetWidth / 2);
+  }
+}
+
+function visitsGallery(filtered, controls) {
+  const visits = filtered.slice(0, pageLimit);
+  const current = visits.find((visit) =>
+    visit.clips.some((clip) => clip.id === featuredId),
+  ) || visits[0];
+  const stage = el("div", "stage");
+  stage.setAttribute("aria-live", "polite");
+  const describe = (visit) =>
+    visitName(visit) + " · " + cam(visit.best.camera) + " · " + date(visit.at);
+  function select(visit) {
+    const cameras = [...new Set(visit.clips.map((clip) => cam(clip.camera)))];
+    const subtitle = [
+      cameras.join(" → "), date(visit.at),
+      visit.count > 1 && "Up to " + visit.count + " in frame",
+      solarTime(visit.at, data.changes),
+    ].filter(Boolean).join(" · ");
+    stage.replaceChildren(
+      feature(visit.best, visitName(visit), subtitle, visit.clips, visit.saved),
+    );
+  }
+  function expand() {
+    const index = pageLimit;
+    pageLimit += 24;
+    render();
+    content.querySelectorAll(".frame")[index]?.focus();
+  }
+  select(current);
+  const row = strip(visits, current.id, describe, (visit) => {
+    featuredId = visit.id;
+    select(visit);
+  }, filtered.length > pageLimit ? expand : null);
+  content.append(el("div", "gallery", stage, row, controls));
+  revealFrame(row);
+}
+
 function showMore(length) {
   if (length <= pageLimit) return;
   const b = button("Show more", () => {
     const anchor = pageLimit;
     pageLimit += 24;
     render();
-    content
-      .querySelectorAll(".shot, .story")
-      [anchor]?.focus({ preventScroll: true });
+    const parcel = content.querySelectorAll(".parcel")[anchor];
+    if (parcel) {
+      parcel.tabIndex = -1;
+      parcel.focus();
+    }
   });
   content.append(el("div", "more", b));
 }
@@ -565,10 +620,22 @@ function filterToggle(name, panel, open, changed) {
   toggle.setAttribute("aria-controls", name);
   function update() {
     toggle.setAttribute("aria-expanded", String(!panel.hidden));
-    toggle.textContent = panel.hidden ? "Filters" : "Hide filters";
+    const label = panel.hidden ? "Filters" : "Hide filters";
+    if (embedded) setButtonIcon(toggle, "search", label);
+    else toggle.textContent = label;
   }
+  panel.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+    event.preventDefault();
+    toggle.click();
+    toggle.focus();
+  });
   panel.hidden = !open;
   update();
+  if (embedded) {
+    tools.append(toggle);
+    return null;
+  }
   return toggle;
 }
 function wildlife() {
@@ -659,15 +726,19 @@ function wildlife() {
     el(
       "div",
       "watch-heading",
-      title("Wildlife TV", summary),
+      title("Wildlife", embedded ? null : summary),
       toggle,
-      controls,
       filters,
     ),
   );
   nudgeWarning(data.status.cameras);
   if (data.classify) nudgeWarning(data.status.labels);
   if (data.status.live.problem) nudgeWarning(data.status.live);
+  if (embedded && (speciesFilter || wildlifePeriod !== "all")) {
+    tools.querySelector(".filter-toggle").classList.add("kit-filtered");
+    content.append(paragraph(summary));
+  }
+  if (liveOpen || !filtered.length) content.append(controls);
   if (liveOpen) livePanel(visible);
   if (!filtered.length) {
     const text = data.status.pending
@@ -680,11 +751,9 @@ function wildlife() {
     content.append(notice(text));
     return;
   }
-  const grid = el("div", "gallery");
-  for (const [i, item] of filtered.slice(0, pageLimit).entries())
-    grid.append(tile(item, i === 0));
-  content.append(grid);
-  showMore(filtered.length);
+  visitsGallery(filtered, liveOpen ? null : controls);
+  if (embedded && !speciesFilter && wildlifePeriod === "all")
+    content.append(paragraph(summary));
   const uncertain = data.clips.filter(
     (c) => c.kind === "animal" && c.status === "unreadable",
   ).length;
@@ -693,8 +762,11 @@ function wildlife() {
       paragraph(count(uncertain, "recording") + " could not be analyzed."),
     );
   content.append(
-    paragraph(
-      "Suggestions, not confirmed species. Nearby recordings are grouped together. Save a favorite to keep it on the app host after the original expires. Media isn’t included in HA backups.",
+    el(
+      "details", "explanation",
+      el("summary", "", "About encounters and favorites"),
+      paragraph("Species are suggestions unless reviewed. Nearby recordings are grouped together."),
+      paragraph("Favorites stay on the app host after the original expires. Media isn’t included in HA backups."),
     ),
   );
 }
@@ -1004,6 +1076,21 @@ function rewind() {
     },
   );
   const feed = el("section", "stream");
+  const history = el("div", "history");
+  const scene = el("div", "stage");
+  let frames = [];
+  function updateScene(at) {
+    const clip = frames.find((item) => item.at <= at);
+    if (!clip) {
+      if (frames.length) scene.replaceChildren(notice("No earlier recording in this range."));
+      return;
+    }
+    if (clip.id === scene.firstElementChild?.dataset.clip) return;
+    scene.replaceChildren(feature(
+      clip, label(clip), cam(clip.camera) + " · Recorded " + date(clip.at),
+      [clip], clip.favorite,
+    ));
+  }
   const header = el("div", "scrub", selected, slider, reset);
   const toolbar = el(
     "div",
@@ -1020,7 +1107,7 @@ function rewind() {
     },
   );
   content.append(
-    el("section", "panel transport", header, details, toggle, toolbar),
+    el("section", "panel transport", toggle, toolbar, scene, header, history, details),
     feed,
   );
   function previewState() {
@@ -1057,6 +1144,23 @@ function rewind() {
       ),
       search,
     );
+    frames = recordingTrail(events, from, Number(slider.value));
+    scene.replaceChildren();
+    updateScene(Number(slider.value));
+    history.replaceChildren();
+    if (frames.length > 1) {
+      const row = strip(frames.slice(0, pageLimit), frames[0].id,
+        (clip) => label(clip) + " · " + cam(clip.camera) + " · " + date(clip.at),
+        (clip) => {
+          scrub = clip.at;
+          slider.value = scrub;
+          draw();
+          slider.focus({ preventScroll: true });
+        });
+      history.append(row);
+    }
+    if (embedded)
+      tools.querySelector(".filter-toggle").classList.toggle("kit-filtered", Boolean(typeFilter || search));
     const results = [
       count(events.length, "event"),
       typeFilter,
@@ -1074,12 +1178,16 @@ function rewind() {
         }),
       );
   }
+  let previewTimer;
   slider.oninput = () => {
     scrub = Number(slider.value);
-    details.open = true;
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(() => {
+      if (slider.isConnected) updateScene(Number(slider.value));
+    }, 120);
     previewState();
   };
-  slider.onchange = draw;
+  slider.onchange = () => { clearTimeout(previewTimer); draw(); };
   f.oninput = () => {
     search = f.value;
     pageLimit = 24;
@@ -1320,7 +1428,7 @@ function fieldGuide() {
     );
     return;
   }
-  const grid = el("div", "guide");
+  const grid = el("div", "guide kit-gallery");
   for (const s of list) {
     const c = s.best.best;
     const name = viewLink(cap(s.name), "wildlife", () => {
@@ -1334,7 +1442,7 @@ function fieldGuide() {
     grid.append(
       el(
         "article",
-        "panel",
+        "species",
         front,
         el("h2", "", name),
         short(count(s.rows.length, "visit")),
@@ -1344,6 +1452,7 @@ function fieldGuide() {
   }
   content.append(grid, sectionTitle("Activity by camera"));
   const times = el("table", "map");
+  times.setAttribute("aria-label", "Wildlife encounters by camera and local hour");
   const head = el("tr", "", el("th", "", "Local hour"));
   for (let h = 0; h < 24; h += 3)
     head.append(el("th", "", String(h).padStart(2, "0")));
@@ -1384,7 +1493,7 @@ function metric(label, value, description) {
   );
 }
 function today() {
-  content.append(title("Today", "Local weather and household energy use."));
+  content.append(title("Today", null));
   const walk = data.walk;
   content.append(sectionTitle("Walk the dogs"));
   nudgeWarning(data.status.forecasts);
@@ -1455,7 +1564,7 @@ function today() {
   if (e) {
     const list = el(
       "div",
-      "metrics",
+      "metrics energy",
       metric(
         "Efficiency index",
         e.score == null ? "Learning" : String(e.score),

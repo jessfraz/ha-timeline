@@ -13,6 +13,7 @@ import {
   fastRefresh,
   walkOptions,
   findEvents,
+  recordingTrail,
   localDay,
 } from "../web/timeline.js";
 const clip = (id, at, overrides = {}) => ({
@@ -240,4 +241,17 @@ test("a cached station slot expires relative to its measurement, not the last fe
   });
   assert(!walkOptions(walk, 99).live);
   assert(!walkOptions({ ...walk, observed_at: null }, 300).live);
+});
+
+test("the Rewind strip only shows distinct evidence inside the selected window", () => {
+  const shared = clip("shared", 20);
+  const latest = clip("now", 30);
+  const events = [
+    { clips: [clip("before", 19), shared] },
+    { clips: [latest, shared, clip("later", 31)] },
+    { kind: "Weather" },
+  ];
+  assert.deepEqual(recordingTrail(events, 20, 30), [latest, shared]);
+  assert.deepEqual(recordingTrail(events, 20, 20), [shared]);
+  assert.deepEqual(recordingTrail(events, 21, 29), []);
 });
