@@ -294,13 +294,12 @@ function playButton(text, clips, cls = "") {
   b.disabled = !clips.length;
   return b;
 }
-function showClip(autoplay) {
-  const c = playlist[current];
+function describeClip(c) {
   $("clipTitle").textContent = label(c);
   $("clipDetail").textContent = [
     date(c.at),
     cam(c.camera),
-    c.count ? "Up to " + count(c.count, "animal") + " in one frame" : "",
+    c.count > 1 ? "Up to " + count(c.count, "animal") + " in one frame" : "",
     c.correction
       ? "Reviewed"
       : c.score
@@ -309,6 +308,10 @@ function showClip(autoplay) {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+function showClip(autoplay) {
+  const c = playlist[current];
+  describeClip(c);
   $("clipStatus").textContent = "Preparing recording…";
   $("feedback").hidden = true;
   const form = $("correction");
@@ -376,7 +379,7 @@ async function editClip(c, patch) {
     if ("label" in patch) c.correction = patch.label || null;
     else c.favorite = patch.favorite;
     if (dialog.open && playlist[current] === c) {
-      $("clipTitle").textContent = label(c);
+      describeClip(c);
       const lines = $("playActions").querySelectorAll("button");
       for (const b of lines)
         if (/favorite/.test(b.textContent))
@@ -732,7 +735,15 @@ function story(e) {
   const desc = [e.detail, e.end ? duration(e.end - e.at) : "", e.weather]
     .filter(Boolean)
     .join(" · ");
-  const head = el("strong", "", wildlifeItem ? cap(e.name) : e.name);
+  const head = el(
+    "strong",
+    "",
+    wildlifeItem
+      ? e.name !== "Animal" && !e.named
+        ? "Likely " + e.name
+        : cap(e.name)
+      : e.name,
+  );
   details.append(head, short(desc));
   if (e.seed) details.append(short("Already open at start of history"));
   if (e.clips?.length) {
@@ -889,6 +900,7 @@ function rewind() {
     for (const c of [...states.values()].sort((a, b) =>
       a.name.localeCompare(b.name),
     )) {
+      if (["unknown", "unavailable"].includes(c.value)) continue;
       state.append(
         el(
           "div",
@@ -898,7 +910,8 @@ function rewind() {
         ),
       );
     }
-    if (!states.size) state.append(notice("No recorded state at this time."));
+    if (!state.children.length)
+      state.append(notice("No recorded state at this time."));
   }
   function draw() {
     previewState();

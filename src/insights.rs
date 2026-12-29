@@ -131,7 +131,7 @@ pub async fn walk(s: &mut Socket, st: &States, o: &Options) -> Result<Walk> {
     let fresh = st
         .get(&o.observation)
         .and_then(|x| parse_time(&x.state))
-        .is_some_and(|t| (0..=300).contains(&(current - t)));
+        .is_some_and(|t| (0..300).contains(&(current - t)));
     let mut slots = vec![];
     let mut add = |at: i64, temperature: f64, wind: f64, rain: bool, condition: String| {
         if let (Some(temp_f), Some(speed)) = (fahrenheit(temperature, &unit), mph(wind, &wind_unit))

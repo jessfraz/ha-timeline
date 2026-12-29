@@ -273,7 +273,14 @@ impl Timeline {
                 } else {
                     t.max(start)
                 };
-                if let Some(value) = project(id, &row.s, row.a.event_type.as_deref()) {
+                if let Some(value) = project(
+                    id,
+                    &row.s,
+                    row.a.event_type.as_deref(),
+                    states
+                        .get(id)
+                        .and_then(|state| state.attributes.device_class.as_deref()),
+                ) {
                     rows.push(Change {
                         source: id.clone(),
                         name: name.clone(),
@@ -340,6 +347,7 @@ impl Timeline {
                     &state.entity_id,
                     &state.state,
                     state.attributes.event_type.as_deref(),
+                    state.attributes.device_class.as_deref(),
                 ) else {
                     continue;
                 };
@@ -461,7 +469,7 @@ impl Timeline {
     }
 }
 
-fn project(id: &str, value: &str, event: Option<&str>) -> Option<String> {
+fn project(id: &str, value: &str, event: Option<&str>, class: Option<&str>) -> Option<String> {
     if id.starts_with("event.") {
         return event.map(|s| trim_text(s, 64)).filter(|v| !v.is_empty());
     }
@@ -470,6 +478,22 @@ fn project(id: &str, value: &str, event: Option<&str>) -> Option<String> {
     }
     if id.starts_with("person.") {
         return Some(if value == "home" { "home" } else { "away" }.into());
+    }
+    if id.starts_with("binary_sensor.") && matches!(value, "on" | "off") {
+        let terms = match class {
+            Some("door" | "garage_door" | "opening" | "window") => Some(("open", "closed")),
+            Some("lock") => Some(("unlocked", "locked")),
+            Some("plug" | "connectivity") => Some(("connected", "disconnected")),
+            Some("battery_charging") => Some(("charging", "not charging")),
+            Some("motion") => Some(("motion", "no motion")),
+            Some("occupancy" | "presence") => Some(("occupied", "clear")),
+            Some("moisture") => Some(("wet", "dry")),
+            Some("problem") => Some(("problem", "clear")),
+            _ => None,
+        };
+        if let Some((on, off)) = terms {
+            return Some(if value == "on" { on } else { off }.into());
+        }
     }
     Some(trim_text(value, 48))
 }
@@ -486,15 +510,31 @@ fn report(feed: &mut FeedState, result: Result<()>, msg: &str) {
 mod tests {
     use super::*;
     #[test]
+    fn binary_state_uses_ha_semantics() {
+        for (value, kind, expected) in [
+            ("on", "door", "open"),
+            ("on", "lock", "unlocked"),
+            ("off", "plug", "disconnected"),
+            ("off", "battery_charging", "not charging"),
+            ("unavailable", "window", "unavailable"),
+            ("off", "other", "off"),
+        ] {
+            assert_eq!(
+                project("binary_sensor.example", value, None, Some(kind)).as_deref(),
+                Some(expected)
+            );
+        }
+    }
+    #[test]
     fn private_presence() {
         assert_eq!(
-            project("person.homeowner", "work", None).as_deref(),
+            project("person.homeowner", "work", None, None).as_deref(),
             Some("away")
         );
         assert_eq!(
-            project("person.homeowner", "unavailable", None).as_deref(),
+            project("person.homeowner", "unavailable", None, None).as_deref(),
             Some("unavailable")
         );
-        assert_eq!(project("event.sensor", "2021-04-03", None), None);
+        assert_eq!(project("event.sensor", "2021-04-03", None, None), None);
     }
 }

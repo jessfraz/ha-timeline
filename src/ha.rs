@@ -105,12 +105,44 @@ impl Home {
             "Invalid phone"
         );
         let path = format!("{}services/notify/{}", self.api, &service[7..]);
-        let res=self.client.post(path).bearer_auth(&self.token).json(&json!({
-            "title":title,"message":body,"data":{"tag":tag,"group":"timeline","push":{"interruption-level":"passive"}}
-        })).send().await.map_err(|_|anyhow::anyhow!("phone request failed"))?;
+        let mut data =
+            json!({"tag":tag,"group":"timeline","push":{"interruption-level":"passive"}});
+        if let Ok(mut socket) = self.socket().await
+            && let Ok(panels) = socket
+                .request::<HashMap<String, Panel>>("get_panels", json!({}))
+                .await
+            && let Some(url) = panel_url(panels)
+        {
+            data["url"] = url.into();
+        }
+        let res = self
+            .client
+            .post(path)
+            .bearer_auth(&self.token)
+            .json(&json!({
+                "title":title,"message":body,"data":data
+            }))
+            .send()
+            .await
+            .map_err(|_| anyhow::anyhow!("phone request failed"))?;
         ensure!(res.status().is_success(), "phone request not accepted");
         Ok(())
     }
+}
+#[derive(Deserialize)]
+struct Panel {
+    component_name: String,
+    url_path: String,
+}
+fn panel_url(panels: HashMap<String, Panel>) -> Option<String> {
+    let mut matches = panels.into_iter().filter(|(key, panel)| {
+        panel.component_name == "app"
+            && key == &panel.url_path
+            && valid_id(key)
+            && key.ends_with("_timeline")
+    });
+    let path = matches.next()?.0;
+    matches.next().is_none().then(|| format!("/{path}"))
 }
 pub struct Socket {
     ws: WebSocketStream<MaybeTlsStream<TcpStream>>,
@@ -230,6 +262,7 @@ impl Row {
 #[derive(Debug, Default, Deserialize)]
 pub struct Attributes {
     pub friendly_name: Option<String>,
+    pub device_class: Option<String>,
     pub event_type: Option<String>,
     pub event_id: Option<String>,
     pub smart_detect_types: Option<Vec<String>>,
