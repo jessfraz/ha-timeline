@@ -1,5 +1,5 @@
 name: Timeline
-version: "0.1.0"
+version: "0.1.1"
 slug: timeline
 description: Replay home events and identify wildlife in local recordings.
 url: https://github.com/jessfraz/ha-timeline
@@ -19,9 +19,16 @@ panel_admin: true
 homeassistant_api: true
 backup: cold
 backup_exclude:
+  - cache
   - cache/*
+  - worker
   - worker/*
+  - models
   - models/*
+  - stills
+  - stills/*
+  - saved
+  - saved/*
 options:
   entities: []
   wildlife_cameras: []

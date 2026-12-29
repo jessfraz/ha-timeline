@@ -85,6 +85,8 @@ jobs:
             jq -e '.paths["/v1/timeline"].get and .paths["/v1/movie/{id}"].get'
           docker run --rm --network none --entrypoint /opt/timeline/.venv/bin/python \
             ha-timeline:smoke -c 'from speciesnet import SpeciesNet; import cv2; import torch; assert not torch.cuda.is_available()'
+          docker run --rm --network none -i --entrypoint /opt/timeline/.venv/bin/python \
+            -v "$PWD/timeline/config.yaml:/config.yaml:ro" ha-timeline:smoke - /config.yaml < scripts/check-backup.py
           docker run --rm --network none --entrypoint ffmpeg ha-timeline:smoke \
             -v error -f lavfi -i testsrc2=size=96x64:rate=2 -t 1 -an -c:v libx264 -f null -
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4

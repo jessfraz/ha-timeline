@@ -398,7 +398,7 @@ async function editClip(c, patch) {
         "label" in patch
           ? "Identification saved."
           : c.favorite
-            ? "Saved a private copy."
+            ? "Saved on this device, outside HA backups."
             : "Removed from favorites.",
       );
     }
@@ -605,7 +605,7 @@ function wildlife() {
     );
   content.append(
     paragraph(
-      "Suggestions, not confirmed species. Nearby recordings are grouped together. Save a favorite to keep it after the original expires.",
+      "Suggestions, not confirmed species. Nearby recordings are grouped together. Save a favorite to keep it on the app host after the original expires. Media isn’t included in HA backups.",
     ),
   );
 }

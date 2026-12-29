@@ -118,7 +118,9 @@ Wildlife metadata and keyframes are kept for up to 366 days, other history
 for the configured period. Older footage may be gone even when a thumbnail
 remains. Removing a source hides it; it does not immediately erase old data.
 
-Backups contain private settings, SQLite history, stills and saved clips.
-Protect and encrypt them. Rebuildable models and caches are excluded. A
-restore may need to download weights again. No footage is sent to a cloud
-classifier.
+Home Assistant backups contain the private settings and SQLite history.
+Protect and encrypt them. Camera stills, saved clips, temporary videos and
+models stay out of backups, including when Home Assistant uploads a backup
+elsewhere. Favorites are local, not archival: a restored favorite can only
+be played again if the NVR still has the recording. A restore may need to
+download weights again. No footage is sent to a cloud classifier.
