@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="version" content="__VERSION__" />
+    <title>Timeline</title>
+    <link rel="icon" href="mark.svg?v=__HA_APP_ASSET_ID__" />
+    <link rel="stylesheet" href="app-kit.css?v=__HA_KIT_ASSET_ID__" />
+    <link rel="stylesheet" href="style.css?v=__HA_APP_ASSET_ID__" />
+    <script type="module" src="app.js?v=__HA_APP_ASSET_ID__"></script>
+  </head>
+  <body>
+    <header></header>
+    <main>
+      <nav></nav>
+      <p id="notice" role="status" hidden></p>
+      <section id="content" aria-busy="true"><p>Loading timeline…</p></section>
+    </main>
+    <footer></footer>
+    <dialog class="dialog-panel" aria-labelledby="clipTitle">
+      <div class="dialog-heading">
+        <h2 id="clipTitle">Recording</h2>
+        <button id="close" class="quiet">Done</button>
+      </div>
+      <div class="dialog-body">
+        <video
+          id="movie"
+          controls
+          playsinline
+          muted
+          preload="metadata"
+          aria-label="Silent camera recording"
+        ></video>
+        <p id="clipStatus" role="status"></p>
+        <p id="clipDetail"></p>
+        <div id="playActions" class="actions"></div>
+        <form id="correction" hidden>
+          <label
+            >Animal identification<input
+              name="label"
+              type="text"
+              maxlength="64"
+              placeholder="Leave blank to use the model"
+          /></label>
+          <button>Save label</button>
+        </form>
+        <div id="feedback" role="status" hidden></div>
+      </div>
+    </dialog>
+  </body>
+</html>

@@ -1,0 +1,14 @@
+*
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!migrations
+!src
+!web
+!worker
+!worker/identify.py
+!pyproject.toml
+!uv.lock
+!docker-entrypoint.sh
+**/__pycache__
+**/*.pyc

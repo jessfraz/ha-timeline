@@ -1,0 +1,66 @@
+name: Timeline
+version: "0.1.0"
+slug: timeline
+description: Replay home events and identify wildlife in local recordings.
+url: https://github.com/jessfraz/ha-timeline
+arch:
+  - amd64
+  - aarch64
+image: ghcr.io/jessfraz/ha-timeline
+startup: application
+boot: auto
+init: true
+timeout: 60
+ingress: true
+ingress_port: 8099
+panel_title: Timeline
+panel_icon: mdi:timeline-clock-outline
+panel_admin: true
+homeassistant_api: true
+backup: cold
+backup_exclude:
+  - cache/*
+  - worker/*
+  - models/*
+options:
+  entities: []
+  wildlife_cameras: []
+  delivery_cameras: []
+  replay_cameras: []
+  package_postcodes: []
+  packages: false
+  maintenance: false
+  classify: false
+  days: 7
+  history_days: 30
+  rare_species: []
+schema:
+  entities:
+    - str
+  wildlife_cameras:
+    - str
+  delivery_cameras:
+    - str
+  replay_cameras:
+    - str
+  package_postcodes:
+    - str
+  packages: bool
+  maintenance: bool
+  classify: bool
+  country: str?
+  region: str?
+  days: int(1,31)
+  history_days: int(1,365)
+  presence: str?
+  weather: str?
+  temperature: str?
+  observation: str?
+  wind: str?
+  precipitation: str?
+  air_quality: str?
+  import_meter: str?
+  rack_power: str?
+  rare_notify: str?
+  rare_species:
+    - str

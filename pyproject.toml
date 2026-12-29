@@ -1,0 +1,23 @@
+[project]
+name = "ha-timeline"
+version = "0.1.0"
+description = "Local, optional wildlife analysis for Timeline"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "speciesnet==5.0.7",
+  "torch>=2.8,<3",
+  "torchvision>=0.23",
+]
+[tool.uv]
+package = false
+environments = [
+  "sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')",
+  "sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
