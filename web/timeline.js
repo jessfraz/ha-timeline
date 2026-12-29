@@ -40,10 +40,36 @@ const strength = (c) =>
   (c.score || 0) +
   Number(Boolean(c.preview)) * 0.2 +
   Math.min(c.count || 0, 4) * 0.09;
-export function visibleWildlife(data) {
+export function visibleWildlife(data, { favorites = false } = {}) {
   return data.clips.filter(
-    (c) => c.kind === "animal" && (!data.classify || c.status === "ready"),
+    (c) =>
+      c.kind === "animal" &&
+      c.status !== "private" &&
+      (!data.classify || c.status === "ready") &&
+      (!favorites || c.favorite),
   );
+}
+export function fullReel(encounters) {
+  return encounters.flatMap((g) => g.clips).sort((a, b) => a.at - b.at);
+}
+
+export function walkOptions(walk, at) {
+  const age = at - walk.observed_at;
+  const live = Boolean(
+    walk.live && walk.observed_at != null && age >= 0 && age < 300,
+  );
+  const choices = [];
+  for (const slot of walk.windows) {
+    if (slot.at < at - 300 || (slot.station && !live)) continue;
+    if (choices.every((w) => Math.abs(w.at - slot.at) >= 2 * 3600))
+      choices.push(slot);
+    if (choices.length === 3) break;
+  }
+  return { live, choices };
+}
+
+export function fastRefresh(active, liveOpen, pending) {
+  return liveOpen || (["wildlife", "guide"].includes(active) && pending > 0);
 }
 export function stateAt(changes, at) {
   const result = new Map();
@@ -128,11 +154,7 @@ export function incidents(data, until = data.now) {
         } else if (!c.seed)
           items.push({ ...c, kind: "Access", detail: "Closed" });
         active.delete(c.source);
-      } else if (
-        !c.seed &&
-        !started &&
-        ["opening", "open", "closing"].includes(c.value)
-      ) {
+      } else if (!started && ["opening", "open", "closing"].includes(c.value)) {
         const item = {
           ...c,
           kind: "Access",
@@ -160,15 +182,15 @@ export function incidents(data, until = data.now) {
           : c.value.replaceAll("_", " ");
     items.push({ ...c, kind, detail });
   }
+  for (const item of active.values()) item.ongoing = true;
   for (const event of items) {
     if (event.kind === "Access")
-      event.clips = cameraLinks(
-        data,
-        event.at,
-        event.end || until,
-        event.area,
-      ).filter((x) => x.at <= until);
-    if (event.source.startsWith("cover.")) {
+      event.clips = event.seed
+        ? []
+        : cameraLinks(data, event.at, event.end || until, event.area).filter(
+            (x) => x.at <= until,
+          );
+    if (event.source.startsWith("cover.") && !event.seed) {
       const weather = [...changes]
         .reverse()
         .find((c) => c.at <= event.at && c.source.startsWith("weather."));

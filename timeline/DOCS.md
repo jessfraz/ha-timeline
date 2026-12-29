@@ -42,6 +42,10 @@ Recorder alone.
 - `maintenance`: opt in to completed items from
   [Maintenance](https://github.com/jessfraz/ha-maintenance). Timeline keeps
   completions it observes, not an invented history of past services.
+- A cover that's already open at the first observation doesn't have a known
+  opening time. Rewind shows its baseline without attaching footage to it.
+  Use **Range → Saved access clips** to revisit favorites from replay cameras,
+  even after the original incident has rolled out of the history window.
 - `history_days`: 1 to 365, at least `days`. The initial range depends on
   available source history. Timeline retains a baseline per state source to
   interpret later events. The UI loads up to 30,000 recent changes.
@@ -60,6 +64,10 @@ Recorder alone.
   Kaggle and GitHub. The model is run locally on CPU, one clip at a time.
   The image and model cache require several GB of free disk space. Use a
   machine with enough memory to run PyTorch alongside Home Assistant.
+- Use **Play all** for every clip in the selection, in time order, or
+  **Play highlights** for up to twelve representative clips. Select
+  **Overnight** to use sunset and sunrise, or **Favorites** for just the
+  angles you saved. Typing a correction pauses playback.
 - Optional `country` (three uppercase ISO letters) and `region` (two-letter
   US state with country `USA`) narrow the classifier's suggestions.
 - A label needs support in at least two sampled frames. Counts are peak
@@ -92,7 +100,8 @@ are not guessed. Packages remains the source of truth.
 - `weather`: a weather entity with hourly forecasts. Optionally supply
   `temperature`, `wind`, `precipitation` (current rate) and `observation`
   (timestamp) sensor IDs for current conditions. Observation age must be
-  under five minutes. `air_quality` is a current AQI sensor, not a forecast.
+  under five minutes, even when the underlying feed is cached.
+  `air_quality` is a current AQI sensor, not a forecast.
   The ranking compares weather, not the safety of a particular route.
 - `import_meter`: a grid import energy statistic in Wh or kWh. Use just one
   meter, not a sum of grid and device readings. Optional `rack_power` is

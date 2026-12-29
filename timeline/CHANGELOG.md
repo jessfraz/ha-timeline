@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2
+
+- Play every angle in time order, or just the recordings you saved. Pause the
+  reel when editing an identification.
+- Revisit saved access clips in Rewind. Distinguish covers that were already
+  open from observed openings.
+- Refresh other views during wildlife indexing. Retire old station readings
+  without losing the hourly forecast.
+
 ## 0.1.1
 
 - Keep all camera files out of Home Assistant backups, including thumbnails

@@ -6,9 +6,10 @@ Replay Home Assistant events, find a delivery on camera, or watch last
 night's wildlife. Timeline uses the recordings you already have. It doesn't
 run a second NVR.
 
-- **Wildlife TV** groups nearby animal detections into encounters. Watch the
-  overnight reel, follow live snapshots or save a silent clip. Optional
-  SpeciesNet analysis suggests names from multiple frames on your own machine.
+- **Wildlife TV** groups nearby animal detections into encounters. Watch
+  every camera angle in order, play the highlights, follow live snapshots
+  or save a silent clip. Optional SpeciesNet analysis suggests names from
+  multiple frames on your own machine.
 - **Field guide** keeps first and last sightings, favorite recordings, a
   camera activity map and a highlights reel. Correct a name without losing
   the original suggestion.

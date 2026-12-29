@@ -83,6 +83,9 @@ impl Timeline {
     pub async fn overview(&self) -> Result<Overview> {
         let mut data = self.dashboard.read().await.clone();
         data.now = now();
+        if let Some(walk) = &mut data.walk {
+            walk.expire_station(data.now);
+        }
         let active = self.active.read().await;
         let mut messages: Vec<_> = active
             .iter()

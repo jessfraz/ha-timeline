@@ -16,12 +16,27 @@ pub struct Walk {
     pub windows: Vec<Slot>,
     pub aqi: Option<i32>,
     pub live: bool,
+    /// The station observation, not the time the app read the entity.
+    pub observed_at: Option<i64>,
     pub unit: String,
     pub wind_unit: String,
+}
+impl Walk {
+    pub fn expire_station(&mut self, at: i64) {
+        if !fresh(self.observed_at, at) {
+            self.live = false;
+            self.observed_at = None;
+            self.windows.retain(|w| !w.station);
+        }
+    }
+}
+fn fresh(observed_at: Option<i64>, at: i64) -> bool {
+    observed_at.is_some_and(|t| (0..300).contains(&(at - t)))
 }
 #[derive(Clone, Serialize, Deserialize, JsonSchema, Debug)]
 pub struct Slot {
     pub at: i64,
+    pub station: bool,
     pub temperature: f64,
     pub wind: f64,
     pub rain: bool,
@@ -128,29 +143,32 @@ pub async fn walk(s: &mut Socket, st: &States, o: &Options) -> Result<Walk> {
         .and_then(|v| v.number())
         .filter(|x| *x >= 0.)
         .map(|v| v.round() as i32);
-    let fresh = st
-        .get(&o.observation)
-        .and_then(|x| parse_time(&x.state))
-        .is_some_and(|t| (0..300).contains(&(current - t)));
+    let observed_at = st.get(&o.observation).and_then(|x| parse_time(&x.state));
     let mut slots = vec![];
-    let mut add = |at: i64, temperature: f64, wind: f64, rain: bool, condition: String| {
-        if let (Some(temp_f), Some(speed)) = (fahrenheit(temperature, &unit), mph(wind, &wind_unit))
-        {
-            let lit = daylight(at);
-            let score = rank(temp_f, speed, rain, lit, &condition);
-            slots.push(Slot {
-                at,
-                temperature,
-                wind,
-                rain,
-                daylight: lit,
-                condition,
-                score,
-            });
-        }
-    };
+    let mut add =
+        |at: i64, temperature: f64, wind: f64, rain: bool, condition: String, station: bool| {
+            if let (Some(temp_f), Some(speed)) =
+                (fahrenheit(temperature, &unit), mph(wind, &wind_unit))
+            {
+                let lit = daylight(at);
+                let score = rank(temp_f, speed, rain, lit, &condition);
+                slots.push(Slot {
+                    at,
+                    station,
+                    temperature,
+                    wind,
+                    rain,
+                    daylight: lit,
+                    condition,
+                    score,
+                });
+                true
+            } else {
+                false
+            }
+        };
     let mut live = false;
-    if fresh
+    if fresh(observed_at, current)
         && let (Some(t), Some(w), Some(p)) = (
             st.get(&o.temperature),
             st.get(&o.wind),
@@ -160,8 +178,7 @@ pub async fn walk(s: &mut Socket, st: &States, o: &Options) -> Result<Walk> {
         && w.attributes.unit_of_measurement.as_ref() == Some(&wind_unit)
         && let (Some(t), Some(w), Some(p)) = (t.number(), w.number(), p.number())
     {
-        add(current, t, w, p > 0., weather.state.clone());
-        live = true
+        live = add(current, t, w, p > 0., weather.state.clone(), true);
     }
     for row in rows {
         let (Some(t), Some(temp), Some(wind)) =
@@ -180,12 +197,13 @@ pub async fn walk(s: &mut Socket, st: &States, o: &Options) -> Result<Walk> {
         if !wet && row.precipitation.is_none() && row.precipitation_probability.is_none() {
             continue;
         }
-        add(t.max(current), temp, wind, wet, row.condition)
+        add(t.max(current), temp, wind, wet, row.condition, false);
     }
     slots.sort_by_key(|s| (std::cmp::Reverse(s.score), s.at));
     ensure!(!slots.is_empty(), "no usable walk forecast");
     Ok(Walk {
         windows: slots,
+        observed_at: observed_at.filter(|_| live),
         live,
         unit,
         wind_unit,
@@ -346,6 +364,36 @@ pub async fn energy(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn expired_observations_leave_the_forecast_intact() {
+        let slot = |station| Slot {
+            at: 300,
+            station,
+            temperature: 65.,
+            wind: 5.,
+            rain: false,
+            daylight: true,
+            condition: "sunny".into(),
+            score: 99,
+        };
+        let mut walk = Walk {
+            windows: vec![slot(true), slot(false)],
+            aqi: Some(19),
+            live: true,
+            observed_at: Some(100),
+            unit: "°F".into(),
+            wind_unit: "mph".into(),
+        };
+        walk.expire_station(399);
+        assert!(walk.live);
+        assert_eq!(walk.windows.len(), 2);
+        walk.expire_station(400);
+        assert!(!walk.live && walk.observed_at.is_none());
+        assert_eq!(walk.windows.len(), 1);
+        assert!(!walk.windows[0].station);
+        assert_eq!(walk.aqi, Some(19));
+        assert!(!fresh(Some(350), 349));
+    }
     #[test]
     fn ranking() {
         assert!(rank(65., 4., false, true, "sunny") > rank(65., 4., true, true, "rainy"));

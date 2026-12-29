@@ -9,6 +9,9 @@ import {
   stateAt,
   overnight,
   visibleWildlife,
+  fullReel,
+  fastRefresh,
+  walkOptions,
   findEvents,
   localDay,
 } from "../web/timeline.js";
@@ -142,4 +145,99 @@ test("a recovered reading is not a departure or a new household event", () => {
   );
   assert.equal(departure(data), 270);
   assert.equal(incidents(data).length, 2);
+});
+
+test("a saved sighting does not play unsaved angles or private clips", () => {
+  const clips = [
+    clip("unselected", 120),
+    clip("chosen", 125, { favorite: true }),
+    clip("hidden", 127, { status: "private", favorite: true }),
+    clip("truck", 130, { kind: "vehicle", favorite: true }),
+  ];
+  const data = { classify: true, clips };
+  const favorites = groupClips(visibleWildlife(data, { favorites: true }));
+  assert.deepEqual(
+    favorites.flatMap((g) => g.clips.map((c) => c.id)),
+    ["chosen"],
+  );
+  assert.deepEqual(
+    visibleWildlife({ ...data, classify: false }).map((c) => c.id),
+    ["unselected", "chosen"],
+  );
+});
+test("an existing open cover can span a rewind window without inventing its start", () => {
+  const data = {
+    ...house,
+    changes: [
+      row("cover.workshop", 100, "open", "Workshop", true),
+      row("cover.workshop", 130, "closing"),
+      row("cover.workshop", 150, "closed"),
+    ],
+  };
+  const earlier = incidents(data, 120);
+  assert.equal(earlier.length, 1);
+  assert.equal(earlier[0].seed, true);
+  assert.equal(earlier[0].detail, "Open");
+  assert.equal(earlier[0].done, false);
+  assert.equal(earlier[0].clips.length, 0);
+  const later = incidents(data);
+  assert.equal(later.length, 1);
+  assert.equal(later[0].at, 100);
+  assert.equal(later[0].end, 150);
+  assert.equal(later[0].done, true);
+  assert.equal(later[0].clips.length, 0);
+  const interrupted = incidents({
+    ...data,
+    changes: [...data.changes, row("cover.workshop", 120, "unavailable")],
+  });
+  assert.equal(interrupted.find((e) => e.seed)?.detail, "Last state unknown");
+  assert(!interrupted.some((e) => e.done));
+});
+
+test("playing a reel keeps the selected angles in chronological order", () => {
+  const encounters = groupClips([
+    clip("third", 1200),
+    clip("second", 105),
+    clip("first", 100),
+  ]);
+  assert.deepEqual(
+    fullReel(encounters).map((c) => c.id),
+    ["first", "second", "third"],
+  );
+  assert.equal(encounters[0].best.id, "third");
+  assert(incidents(house, 118).some((e) => e.ongoing));
+  assert(!incidents(house).some((e) => e.ongoing));
+});
+
+test("only a live view or a processing wildlife gallery needs rapid refresh", () => {
+  for (const tab of ["wildlife", "guide", "rewind", "parcels", "day"]) {
+    assert.equal(fastRefresh(tab, false, 0), false);
+    assert.equal(
+      fastRefresh(tab, false, 2),
+      ["wildlife", "guide"].includes(tab),
+    );
+  }
+  assert.equal(fastRefresh("wildlife", true, 0), true);
+});
+
+test("a cached station slot expires relative to its measurement, not the last fetch", () => {
+  const walk = {
+    live: true,
+    observed_at: 100,
+    windows: [
+      { station: true, at: 300 },
+      { at: 3600 },
+      { at: 7200 },
+      { at: 10800 },
+      { at: 18000 },
+    ],
+  };
+  assert(walkOptions(walk, 399).live);
+  assert.equal(walkOptions(walk, 399).choices[0].at, 300);
+  assert.deepEqual(walkOptions(walk, 400), {
+    live: false,
+    choices: [{ at: 3600 }, { at: 10800 }, { at: 18000 }],
+  });
+  assert(!walkOptions(walk, 99).live);
+  assert(!walkOptions({ ...walk, observed_at: null }, 300).live);
 });

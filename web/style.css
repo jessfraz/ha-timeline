@@ -492,7 +492,8 @@ summary {
     align-items: stretch;
     gap: 8px;
   }
-  .title-line > .actions > button:only-of-type {
+  .title-line > .actions > button:only-of-type,
+  .title-line > .actions > .live-toggle {
     grid-column: 1 / -1;
   }
   .title-line > .actions > label:only-of-type {

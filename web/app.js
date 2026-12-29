@@ -20,6 +20,9 @@ import {
   solarTime,
   overnight,
   visibleWildlife,
+  fullReel,
+  fastRefresh,
+  walkOptions,
   localDay,
 } from "./timeline.js?v=__HA_APP_ASSET_ID__";
 
@@ -54,6 +57,9 @@ let chosenDate = "",
   inFlight = false,
   refreshing = false;
 let revision = 0,
+  loadedAt = 0,
+  weatherExpiry,
+  reviewsChanged = false,
   liveOpen = false,
   follow = true,
   liveCamera = "",
@@ -236,6 +242,7 @@ async function load(quiet = false) {
     const value = await response.json();
     if (inFlight || dialog.open) return;
     data = value;
+    loadedAt = performance.now();
     cameraById = new Map(data.cameras.map((c) => [c.entity, c]));
     encounters = groupClips(visibleWildlife(data));
     $("notice").hidden = true;
@@ -247,6 +254,7 @@ async function load(quiet = false) {
     content.removeAttribute("aria-busy");
     if (
       !quiet ||
+      active === "day" ||
       (!content.contains(document.activeElement) &&
         !liveOpen &&
         window.scrollY < 100)
@@ -270,6 +278,7 @@ async function load(quiet = false) {
 }
 function render() {
   revision++;
+  clearTimeout(weatherExpiry);
   stopLive();
   loader.reset();
   content.replaceChildren();
@@ -284,6 +293,7 @@ function render() {
 function play(clips, index, opener) {
   if (!clips.length) return;
   lastFocus = opener;
+  reviewsChanged = false;
   playlist = clips;
   current = index;
   if (!dialog.open) dialog.showModal();
@@ -317,6 +327,7 @@ function showClip(autoplay) {
   const form = $("correction");
   form.hidden = c.kind !== "animal";
   form.elements.label.value = c.correction || "";
+  form.elements.label.oninput = () => movie.pause();
   form.elements.label.placeholder = c.label
     ? "Model: " + c.label
     : "Enter a species";
@@ -358,7 +369,8 @@ function showClip(autoplay) {
   movie.src = clipUrl(c);
   if (autoplay)
     movie.play().catch(() => {
-      if (!movie.error) $("clipStatus").textContent = "Press play to watch.";
+      if (!movie.error && dialog.open && playlist[current] === c)
+        $("clipStatus").textContent = "Press play to watch.";
     });
 }
 async function editClip(c, patch) {
@@ -376,8 +388,18 @@ async function editClip(c, patch) {
       redirect: "error",
     });
     if (!response.ok) throw Error("Cannot save");
-    if ("label" in patch) c.correction = patch.label || null;
-    else c.favorite = patch.favorite;
+    // A manual time lookup may have returned a second copy of this row.
+    const rows = [
+      c,
+      data.clips.find((row) => row.id === c.id),
+      windowResult?.clips.find((row) => row.id === c.id),
+    ];
+    for (const row of rows.filter(Boolean)) {
+      if ("label" in patch) row.correction = patch.label || null;
+      else row.favorite = patch.favorite;
+    }
+    if (patch.favorite && !rows[1]) data.clips.push(c);
+    reviewsChanged = true;
     if (dialog.open && playlist[current] === c) {
       describeClip(c);
       const lines = $("playActions").querySelectorAll("button");
@@ -398,7 +420,7 @@ async function editClip(c, patch) {
         "label" in patch
           ? "Identification saved."
           : c.favorite
-            ? "Saved on this device, outside HA backups."
+            ? "Saved on the Home Assistant host, outside backups."
             : "Removed from favorites.",
       );
     }
@@ -411,6 +433,7 @@ async function editClip(c, patch) {
   } finally {
     disabled.forEach((e) => (e.disabled = false));
     inFlight = false;
+    if (reviewsChanged && !dialog.open) render();
   }
 }
 $("correction").onsubmit = (e) => {
@@ -420,6 +443,15 @@ $("correction").onsubmit = (e) => {
   });
 };
 movie.onended = () => {
+  const form = $("correction");
+  if (
+    !dialog.open ||
+    inFlight ||
+    (!form.hidden &&
+      (form.elements.label === document.activeElement ||
+        form.elements.label.value !== (playlist[current].correction || "")))
+  )
+    return;
   if (current + 1 < playlist.length) {
     current++;
     showClip(true);
@@ -436,7 +468,7 @@ dialog.onclose = () => {
   const id = lastFocus?.dataset.clip;
   if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true });
   encounters = groupClips(visibleWildlife(data));
-  if (["wildlife", "guide"].includes(active)) {
+  if (reviewsChanged || ["wildlife", "guide"].includes(active)) {
     render();
     (
       (id && content.querySelector('[data-clip="' + CSS.escape(id) + '"]')) ||
@@ -514,16 +546,20 @@ function showMore(length) {
 }
 function wildlife() {
   const last = overnight(data);
-  const filtered = encounters.filter((e) => {
+  const available = guide(encounters).map((s) => [s.name, cap(s.name)]);
+  if (!available.some(([name]) => name === speciesFilter)) speciesFilter = "";
+  const visits =
+    wildlifePeriod === "saved"
+      ? groupClips(visibleWildlife(data, { favorites: true }))
+      : encounters;
+  const filtered = visits.filter((e) => {
     if (speciesFilter && (e.name || "Unidentified") !== speciesFilter)
       return false;
-    if (wildlifePeriod === "saved") return e.saved;
     if (wildlifePeriod === "night")
       return last && e.end >= last.start && e.at <= last.end;
     if (wildlifePeriod === "week") return e.end >= data.now - 7 * 86400;
     return true;
   });
-  const available = guide(encounters).map((s) => [s.name, cap(s.name)]);
   const controls = el(
     "div",
     "actions",
@@ -553,14 +589,19 @@ function wildlife() {
       }),
     ),
     playButton("Play highlights", highlights(filtered)),
+    playButton("Play all", fullReel(filtered), "quiet"),
   );
   const visible = data.cameras.filter((c) => c.wildlife);
   if (visible.length)
     controls.append(
-      button(liveOpen ? "Hide live" : "Watch live", () => {
-        liveOpen = !liveOpen;
-        render();
-      }),
+      button(
+        liveOpen ? "Hide live" : "Watch live",
+        () => {
+          liveOpen = !liveOpen;
+          render();
+        },
+        "quiet live-toggle",
+      ),
     );
   content.append(
     el(
@@ -732,7 +773,11 @@ function story(e) {
   );
   const details = el("div", "body", el("span", "eyebrow", e.kind));
   const wildlifeItem = e.kind === "Wildlife";
-  const desc = [e.detail, e.end ? duration(e.end - e.at) : "", e.weather]
+  const desc = [
+    e.detail,
+    e.end && !e.seed ? duration(e.end - e.at) : "",
+    e.weather,
+  ]
     .filter(Boolean)
     .join(" · ");
   const head = el(
@@ -745,7 +790,10 @@ function story(e) {
       : e.name,
   );
   details.append(head, short(desc));
-  if (e.seed) details.append(short("Already open at start of history"));
+  if (e.seed)
+    details.append(
+      short("In progress when records began. Start time unknown."),
+    );
   if (e.clips?.length) {
     const b = playButton(
       "Play " + count(e.clips.length, "clip"),
@@ -773,6 +821,11 @@ function rewind() {
     ["week", "Last 7 days"],
     ["archive", "All history"],
   ];
+  const saved = data.clips.filter(
+    (c) =>
+      c.kind !== "animal" && c.favorite && cameraById.get(c.camera)?.replay,
+  );
+  if (saved.length) periods.push(["saved", "Saved access clips"]);
   if (last) periods.splice(1, 0, ["night", "Overnight"]);
   if (left) periods.splice(1, 0, ["away", "Since departure"]);
   periods.push(["date", "Choose date"]);
@@ -799,6 +852,26 @@ function rewind() {
       }),
     ),
   );
+  if (period === "saved") {
+    content.append(
+      el(
+        "div",
+        "title-line",
+        title("House Rewind", count(saved.length, "saved access clip")),
+        controls,
+      ),
+      el(
+        "section",
+        "panel",
+        evidence(saved, null),
+        playButton("Play saved clips", saved),
+      ),
+      paragraph(
+        "Saved on the Home Assistant host. These recordings are not part of Home Assistant backups.",
+      ),
+    );
+    return;
+  }
   if (period === "date") {
     const input = el("input");
     input.type = "date";
@@ -920,7 +993,8 @@ function rewind() {
     const events = findEvents(
       incidents(data, Number(slider.value)).filter(
         (x) =>
-          (x.end ?? x.at) >= from && (!typeFilter || x.kind === typeFilter),
+          (x.ongoing || (x.end ?? x.at) >= from) &&
+          (!typeFilter || x.kind === typeFilter),
       ),
       search,
     );
@@ -1246,8 +1320,12 @@ function today() {
   content.append(sectionTitle("Walk the dogs"));
   nudgeWarning(data.status.forecasts);
   if (walk) {
-    const now = localDay(data.now, data.timezone);
-    const ranked = walk.windows.filter((w) => w.at >= data.now - 300);
+    const at = data.now + Math.floor((performance.now() - loadedAt) / 1000);
+    const now = localDay(at, data.timezone);
+    const { live, choices } = walkOptions(walk, at);
+    if (live) {
+      weatherExpiry = setTimeout(render, (walk.observed_at + 300 - at) * 1000);
+    }
     if (walk.aqi >= 101)
       content.append(
         el(
@@ -1258,17 +1336,12 @@ function today() {
             ". Air quality may limit outdoor activity; these are weather comparisons only.",
         ),
       );
-    const choices = [];
-    for (const x of ranked) {
-      if (choices.every((y) => Math.abs(y.at - x.at) >= 2 * 3600))
-        choices.push(x);
-      if (choices.length === 3) break;
-    }
     const list = el("div", "metrics");
+    if (!choices.length) list.append(notice("No current walking windows."));
     for (const [index, w] of choices.entries()) {
       const dateLabel =
         now === localDay(w.at, data.timezone) ? "" : "Tomorrow ";
-      const time = w.at <= data.now + 60 ? "Now" : dateLabel + clock(w.at);
+      const time = w.at <= at + 60 ? "Now" : dateLabel + clock(w.at);
       list.append(
         metric(
           index === 0 ? "Best 30-minute window" : "Alternative",
@@ -1285,7 +1358,7 @@ function today() {
     content.append(
       list,
       paragraph(
-        (walk.live ? "Station + hourly forecast" : "Forecast only") +
+        (live ? "Station + hourly forecast" : "Forecast only") +
           " · " +
           (walk.aqi == null
             ? "No recent local AQI"
@@ -1369,14 +1442,17 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden) load(true);
 });
 window.addEventListener("pagehide", stopLive);
-setInterval(() => {
-  if (
-    !document.hidden &&
-    (liveOpen || (active === "wildlife" && data?.status.pending))
-  )
-    load(true);
-}, 15000);
-setInterval(() => {
-  if (!document.hidden && !liveOpen && !data?.status.pending) load(true);
-}, 150000);
+// Background classification shouldn't freeze Rewind, forecasts or packages.
+for (const [fast, interval] of [
+  [true, 15000],
+  [false, 150000],
+]) {
+  setInterval(() => {
+    if (
+      !document.hidden &&
+      fast === fastRefresh(active, liveOpen, data?.status.pending)
+    )
+      load(true);
+  }, interval);
+}
 load();
