@@ -28,6 +28,7 @@ options:
   delivery_cameras: []
   replay_cameras: []
   package_postcodes: []
+  package_localities: []
   packages: false
   maintenance: false
   classify: false
@@ -44,6 +45,8 @@ schema:
   replay_cameras:
     - str
   package_postcodes:
+    - str
+  package_localities:
     - str
   packages: bool
   maintenance: bool

@@ -2,9 +2,11 @@
 use crate::{
     collector::Timeline,
     media,
-    model::{Overview, Source, entity_id, trim_text},
+    model::{Clip, Overview, Source, entity_id, trim_text},
 };
 use anyhow::{Context, Result, anyhow};
+use chrono::{NaiveDateTime, TimeZone};
+use chrono_tz::Tz;
 use dropshot::{
     ApiDescription, Body, ClientErrorStatusCode as Status, ConfigDropshot, HttpError,
     HttpResponseUpdatedNoContent, HttpServer, HttpServerStarter, Path, RequestContext, TypedBody,
@@ -104,6 +106,60 @@ async fn overview(
     ingress(&r)?;
     let data = r.context().overview().await.map_err(|_| failure())?;
     let mut reply = dropshot::HttpResponseHeaders::new_unnamed(dropshot::HttpResponseOk(data));
+    reply.headers_mut().insert(
+        "cache-control",
+        http::HeaderValue::from_static("private, no-store"),
+    );
+    Ok(reply)
+}
+#[derive(Deserialize, JsonSchema)]
+struct LocalClock {
+    local: String,
+}
+#[derive(serde::Serialize, JsonSchema)]
+struct Window {
+    at: i64,
+    clips: Vec<Clip>,
+}
+fn local_time(value: &str, tz: Tz, now: i64, days: u16) -> Option<i64> {
+    let dt = NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M").ok()?;
+    let at = tz.from_local_datetime(&dt).single()?.timestamp();
+    (now - 86400 * i64::from(days) <= at && at <= now).then_some(at)
+}
+/// Inspect the ten minutes on either side of an explicit home-local time.
+/// Only configured delivery cameras are eligible, never the entire archive.
+#[endpoint{method=GET,path="/v1/delivery-window/{local}"}]
+async fn delivery_window(
+    r: RequestContext<Arc<Timeline>>,
+    p: Path<LocalClock>,
+) -> Result<dropshot::HttpResponseHeaders<dropshot::HttpResponseOk<Window>>, HttpError> {
+    ingress(&r)?;
+    let app = r.context();
+    let (zone, cameras) = app.delivery_cameras().await;
+    let at = local_time(
+        &p.into_inner().local,
+        zone.parse().map_err(|_| failure())?,
+        crate::model::now(),
+        app.options.days,
+    )
+    .ok_or_else(|| {
+        HttpError::for_bad_request(
+            None,
+            "Choose an unambiguous local time in the recording window.".into(),
+        )
+    })?;
+    let mut clips = vec![];
+    for c in cameras {
+        clips.extend(
+            app.db
+                .near(&c.entity, &c.nvr, at)
+                .await
+                .map_err(|_| failure())?,
+        );
+    }
+    clips.sort_unstable_by_key(|c| (c.kind != "package", c.at.abs_diff(at)));
+    let mut reply =
+        dropshot::HttpResponseHeaders::new_unnamed(dropshot::HttpResponseOk(Window { at, clips }));
     reply.headers_mut().insert(
         "cache-control",
         http::HeaderValue::from_static("private, no-store"),
@@ -275,7 +331,7 @@ async fn schema(r: RequestContext<Arc<Timeline>>) -> Result<Response<Body>, Http
 }
 pub fn description() -> Result<ApiDescription<Arc<Timeline>>> {
     let mut api = ApiDescription::new();
-    let routes: [dropshot::ApiEndpoint<Arc<Timeline>>; 13] = [
+    let routes: [dropshot::ApiEndpoint<Arc<Timeline>>; 14] = [
         index.into(),
         kit_script.into(),
         kit_style.into(),
@@ -284,6 +340,7 @@ pub fn description() -> Result<ApiDescription<Arc<Timeline>>> {
         style.into(),
         mark.into(),
         overview.into(),
+        delivery_window.into(),
         frame.into(),
         live.into(),
         movie.into(),
@@ -318,6 +375,25 @@ pub fn serve(app: Arc<Timeline>) -> Result<HttpServer<Arc<Timeline>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn local_dates_respect_dst_and_retention() {
+        let zone = chrono_tz::America::Chicago;
+        let noon = crate::ha::parse_time("2026-11-01T18:00:00Z").unwrap();
+        assert_eq!(
+            local_time("2026-11-01T11:30", zone, noon, 5),
+            Some(noon - 1800)
+        );
+        for v in [
+            "2026-11-01T01:30",
+            "2026-01-01T12:00",
+            "2026-11-01T12:01",
+            "2026-10-32T11:30",
+            "",
+        ] {
+            assert!(local_time(v, zone, noon, 5).is_none());
+        }
+        assert!(local_time("2026-03-08T02:15", zone, noon, 365).is_none());
+    }
     #[test]
     fn byte_ranges() {
         assert_eq!(bounds("bytes=0-1", 40), Some((0, 1)));

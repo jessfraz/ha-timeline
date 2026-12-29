@@ -76,10 +76,16 @@ Recorder alone.
 Enable `packages` with the
 [Packages integration](https://github.com/jessfraz/ha-packages) installed.
 Choose `delivery_cameras` and optionally set `package_postcodes` to a list
-of destination postal codes as strings. Keep these private. Timeline checks
-inbound delivery scans, not estimates. Known mismatches are excluded. If
-the location is missing, review the candidates manually. The search window
-is ten minutes either side of a scan. Packages remains the source of truth.
+of destination postal codes as strings. For scans without a postal code,
+`package_localities` accepts a list of "City, State" strings in the carrier's
+spelling. Keep these private. The postal code takes precedence. Timeline
+omits known mismatches. An area match is not an address match.
+
+Timeline checks inbound delivery scans, not estimates. If the location is
+missing, review the candidates manually. Search ten minutes either side of
+a scan or enter a time in Home Assistant's local time zone. The latter works
+without a tracking record and never edits a shipment. Ambiguous clock changes
+are not guessed. Packages remains the source of truth.
 
 ### Today
 

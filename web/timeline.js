@@ -184,7 +184,9 @@ export function incidents(data, until = data.now) {
         ...p,
         kind: "Packages",
         name: p.title,
-        detail: "Carrier delivery scan",
+        detail: p.location_match
+          ? "Carrier delivery scan"
+          : "Carrier scan · location unverified",
         clips: p.location_match ? p.clips.filter((x) => x.at <= until) : [],
       });
   for (const t of data.tasks)

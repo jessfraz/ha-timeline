@@ -42,6 +42,56 @@ struct Scan {
 #[derive(Deserialize)]
 struct Location {
     zip: Option<String>,
+    city: Option<String>,
+    state: Option<String>,
+}
+fn normalized(s: &str) -> String {
+    s.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+enum Match {
+    Area,
+    Other,
+    Unknown,
+}
+impl Location {
+    // A carrier may know a postal code, a city, neither, or both. Never
+    // persist the destination, and do not assume the shipping account is
+    // dedicated to this household.
+    fn compare(&self, o: &Options) -> Match {
+        if !o.package_postcodes.is_empty()
+            && let Some(zip) = self.zip.as_deref().map(postcode).filter(|x| !x.is_empty())
+        {
+            return if o.package_postcodes.iter().any(|p| postcode(p) == zip) {
+                Match::Area
+            } else {
+                Match::Other
+            };
+        }
+        if o.package_localities.is_empty() {
+            return Match::Unknown;
+        }
+        let region = self.state.as_deref().map(normalized).unwrap_or_default();
+        let city = self.city.as_deref().map(normalized).unwrap_or_default();
+        if !o
+            .package_localities
+            .iter()
+            .filter_map(|s| s.split_once(','))
+            .any(|(c, r)| {
+                (region.is_empty() || normalized(r) == region)
+                    && (city.is_empty() || normalized(c) == city)
+            })
+        {
+            return Match::Other;
+        }
+        if !region.is_empty() && !city.is_empty() {
+            Match::Area
+        } else {
+            Match::Unknown
+        }
+    }
 }
 fn postcode(s: &str) -> String {
     s.split('-')
@@ -62,27 +112,19 @@ impl Shipment {
         if !(start..end).contains(&at) {
             return None;
         }
-        let place = parts
+        let location_match = match parts
             .events
             .iter()
             .rev()
-            .filter(|x| x.status.as_deref() == Some("delivered"))
-            .find_map(|x| x.tracking_location.as_ref()?.zip.as_deref())
-            .map(postcode)
-            .filter(|s| !s.is_empty());
-        let mut location_match = false;
-        if let Some(place) = place
-            && !options.package_postcodes.is_empty()
+            .find(|s| s.status.as_deref() == Some("delivered"))
+            .and_then(|s| s.tracking_location.as_ref())
+            .map(|v| v.compare(options))
+            .unwrap_or(Match::Unknown)
         {
-            if !options
-                .package_postcodes
-                .iter()
-                .any(|p| postcode(p) == place)
-            {
-                return None;
-            }
-            location_match = true;
-        }
+            Match::Other => return None,
+            Match::Area => true,
+            Match::Unknown => false,
+        };
         let name = self
             .title
             .filter(|t| !t.trim().is_empty())
@@ -178,6 +220,7 @@ mod tests {
     fn actual_inbound_only() {
         let options = Options {
             package_postcodes: vec!["12345".into()],
+            package_localities: vec!["Pine Valley, XX".into()],
             ..Options::default()
         };
         let mut s = json!({"id":Uuid::nil(),"direction":"inbound","archived":false,"title":"Cat food","status":"delivered","tracking":{"carrier":"Post"},
@@ -192,6 +235,17 @@ mod tests {
         assert!(project(&s).unwrap().location_match);
         s["carrier_tracking"]["events"][0]["tracking_location"]["zip"] = json!("65432");
         assert!(project(&s).is_none());
+        s["carrier_tracking"]["events"][0]["tracking_location"] =
+            json!({"city":"Other Town","state":"XX"});
+        assert!(project(&s).is_none());
+        s["carrier_tracking"]["events"][0]["tracking_location"] =
+            json!({"city":" PINE  VALLEY ","state":"xx"});
+        assert!(project(&s).unwrap().location_match);
+        s["carrier_tracking"]["events"][0]["tracking_location"] =
+            json!({"city":"Pine Valley","state":"XY"});
+        assert!(project(&s).is_none());
+        s["carrier_tracking"]["events"][0]["tracking_location"] = json!({"city":"Pine Valley"});
+        assert!(!project(&s).unwrap().location_match);
         s["carrier_tracking"]["events"] = json!([]);
         assert!(!project(&s).unwrap().location_match);
         s["direction"] = json!("outbound");

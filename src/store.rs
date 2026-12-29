@@ -144,6 +144,22 @@ impl Store {
             FROM clips WHERE (at>=? OR favorite=1) AND status!='private' ORDER BY at DESC LIMIT 30000")
             .bind(from).fetch_all(&self.pool).await?)
     }
+    pub async fn near(&self, camera: &str, nvr: &str, at: i64) -> Result<Vec<Clip>> {
+        // Directory entries are bounded to an hour. Include a clip whose
+        // start precedes the window but whose tail overlaps it.
+        Ok(sqlx::query_as(
+            "SELECT id,camera,at,duration,kind,status,label,score,count,correction,favorite,preview
+          FROM clips WHERE camera=? AND nvr=? AND at BETWEEN ? AND ? AND kind!='animal'
+          AND status!='private' AND at+duration>=? ORDER BY at DESC",
+        )
+        .bind(camera)
+        .bind(nvr)
+        .bind(at - 4200)
+        .bind(at + 600)
+        .bind(at - 600)
+        .fetch_all(&self.pool)
+        .await?)
+    }
     pub async fn source(&self, id: &str) -> Result<Option<Source>> {
         Ok(sqlx::query_as("SELECT id,camera,nvr,event,at,status,kind,favorite FROM clips WHERE id=? AND status!='private'")
            .bind(id).fetch_optional(&self.pool).await?)

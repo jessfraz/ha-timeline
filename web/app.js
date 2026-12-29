@@ -704,7 +704,7 @@ function evidence(clips, instant) {
   const group = el("div", "evidence");
   for (const [i, c] of clips.slice(0, 8).entries()) {
     const b = button("", (el) => play(clips, i, el), "thumb");
-    const delta = Math.round((c.at - instant) / 60);
+    const delta = instant == null ? 0 : Math.round((c.at - instant) / 60);
     b.append(
       thumb(c),
       el(
@@ -712,7 +712,7 @@ function evidence(clips, instant) {
         "",
         cam(c.camera),
         short(
-          clock(c.at, true) +
+          (instant == null ? date(c.at) : clock(c.at, true)) +
             (delta ? " · " + (delta > 0 ? "+" : "") + delta + "m" : ""),
         ),
       ),
@@ -954,6 +954,98 @@ function rewind() {
     ),
   );
 }
+let chosenTime = "",
+  windowResult;
+function localMinute(at) {
+  return (
+    localDay(at, data.timezone) +
+    "T" +
+    format(at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+  );
+}
+function packageLookup(deliveries) {
+  const input = el("input");
+  input.type = "datetime-local";
+  input.required = true;
+  input.min = localMinute(data.now - data.camera_days * 86400 + 60);
+  input.max = localMinute(data.now);
+  input.value =
+    chosenTime ||
+    localMinute(
+      deliveries.find((p) => p.at > data.now - data.camera_days * 86400)?.at ||
+        data.now,
+    );
+  const submit = el("button", "", "Find footage");
+  submit.type = "submit";
+  const result = el("div", "window-result");
+  const message = paragraph("");
+  message.setAttribute("role", "status");
+  const form = el(
+    "form",
+    "window-search",
+    control("Check a local time", input),
+    submit,
+  );
+  function show() {
+    result.replaceChildren();
+    if (!windowResult || windowResult.when !== input.value) {
+      message.textContent =
+        "Use the clock at home (" +
+        data.timezone +
+        "). Changing the time here won’t edit a shipment.";
+      return;
+    }
+    const { at, clips } = windowResult;
+    message.textContent = clips.length
+      ? count(clips.length, "nearby recording") + " · " + date(at)
+      : "No indexed clips around " + date(at) + ".";
+    if (clips.length)
+      result.append(evidence(clips, at), playButton("Play all", clips));
+  }
+  input.oninput = () => {
+    chosenTime = input.value;
+    show();
+  };
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const when = input.value;
+    if (!when || !input.validity.valid || submit.disabled) return;
+    chosenTime = when;
+    result.replaceChildren();
+    setButtonBusy(submit, true);
+    message.textContent = "Looking for recordings…";
+    try {
+      const r = await fetch("v1/delivery-window/" + encodeURIComponent(when), {
+        cache: "no-store",
+        redirect: "error",
+      });
+      if (r.status === 400) {
+        message.textContent =
+          "Choose a time in the recording window, outside a clock change.";
+        return;
+      }
+      if (!r.ok) throw Error("Lookup failed");
+      const value = await r.json();
+      if (when === input.value && form.isConnected) {
+        windowResult = { when, ...value };
+        show();
+      }
+    } catch {
+      message.textContent = "Couldn’t read recordings. Try again.";
+    } finally {
+      setButtonBusy(submit, false);
+    }
+  };
+  show();
+  content.append(el("section", "panel lookup", form, message, result));
+  return (at) => {
+    chosenTime = localMinute(at);
+    input.value = chosenTime;
+    show();
+    input.focus();
+    form.scrollIntoView({ block: "center" });
+  };
+}
 function packagesView() {
   const deliveries = parcels(data);
   content.append(
@@ -964,6 +1056,33 @@ function packagesView() {
   );
   nudgeWarning(data.status.packages);
   nudgeWarning(data.status.cameras);
+  if (
+    !data.status.cameras.updated &&
+    !data.status.cameras.problem &&
+    data.cameras.length
+  )
+    content.append(
+      paragraph(
+        "Camera indexing is still in progress. Older recordings may appear later.",
+      ),
+    );
+  const adjust = data.cameras.some((c) => c.delivery)
+    ? packageLookup(deliveries)
+    : null;
+  const saved = data.clips.filter(
+    (c) =>
+      c.kind !== "animal" && c.favorite && cameraById.get(c.camera)?.delivery,
+  );
+  if (saved.length)
+    content.append(
+      el(
+        "details",
+        "panel recordings",
+        el("summary", "", count(saved.length, "saved clip")),
+        evidence(saved, null),
+        playButton("Play saved clips", saved),
+      ),
+    );
   if (!deliveries.length)
     content.append(
       notice(
@@ -995,6 +1114,12 @@ function packagesView() {
       row.append(a);
     }
     const clips = p.clips;
+    if (p.location_match)
+      row.append(
+        paragraph(
+          "Carrier area matches. Check the footage to confirm the drop-off.",
+        ),
+      );
     if (!p.location_match)
       row.append(
         paragraph(
@@ -1017,6 +1142,8 @@ function packagesView() {
       }
       row.append(expand);
     } else row.append(paragraph("No indexed recordings near this scan."));
+    if (adjust && p.at > data.now - data.camera_days * 86400)
+      row.append(button("Adjust search time", () => adjust(p.at), "quiet"));
     content.append(row);
   }
   showMore(deliveries.length);

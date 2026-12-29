@@ -13,6 +13,7 @@ pub struct Options {
     pub delivery_cameras: Vec<String>,
     pub replay_cameras: Vec<String>,
     pub package_postcodes: Vec<String>,
+    pub package_localities: Vec<String>,
     pub packages: bool,
     pub maintenance: bool,
     pub classify: bool,
@@ -40,6 +41,7 @@ impl Default for Options {
             delivery_cameras: vec![],
             replay_cameras: vec![],
             package_postcodes: vec![],
+            package_localities: vec![],
             packages: false,
             maintenance: false,
             classify: false,
@@ -142,6 +144,14 @@ impl Options {
                         && self.region.bytes().all(|b| b.is_ascii_uppercase()))),
             "Check SpeciesNet region"
         );
+        ensure!(
+            self.package_localities.iter().all(|s| {
+                s.split_once(',').is_some_and(|(city, region)| {
+                    !city.trim().is_empty() && !region.trim().is_empty()
+                })
+            }),
+            "Use city, region for package localities"
+        );
         Ok(())
     }
     pub fn cameras(&self) -> BTreeSet<&str> {
@@ -179,8 +189,6 @@ pub struct Camera {
     pub folder: String,
     #[serde(skip)]
     pub signal: String,
-    #[serde(skip)]
-    pub animal_sensor: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, sqlx::FromRow)]
 pub struct Change {
@@ -271,6 +279,7 @@ pub struct Overview {
     pub now: i64,
     pub timezone: String,
     pub history_days: u16,
+    pub camera_days: u16,
     pub status: Status,
     pub changes: Vec<Change>,
     pub clips: Vec<Clip>,

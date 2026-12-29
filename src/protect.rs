@@ -10,7 +10,7 @@ use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeZone};
 use chrono_tz::Tz;
 use serde_json::json;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
 pub async fn discover(s: &mut Socket, reg: &Registry, o: &Options) -> Result<Vec<Camera>> {
     if o.cameras().is_empty() {
@@ -81,7 +81,6 @@ pub async fn discover(s: &mut Socket, reg: &Registry, o: &Options) -> Result<Vec
             nvr: nvr.to_owned(),
             folder: folder.media_content_id.clone(),
             signal: signal("event.", "smart_detection"),
-            animal_sensor: signal("binary_sensor.", "animal_detected"),
         });
     }
     Ok(cameras)
@@ -209,65 +208,27 @@ pub async fn archive(
         |t| DateTime::from_timestamp(t, 0).map(|dt| dt.with_timezone(&tz).date_naive());
     let today = local_date(until).context("invalid timestamp")?;
     let earliest = local_date(from).context("invalid timestamp")?;
-    let ids: Vec<_> = cameras
-        .iter()
-        .filter(|c| c.wildlife && !c.animal_sensor.is_empty())
-        .map(|c| c.animal_sensor.clone())
-        .collect();
-    let animals = s
-        .history(&ids, from, until, false)
-        .await
-        .unwrap_or_default();
-    let changes = db.changes(from).await?;
-    let delivery = db.deliveries(from).await?;
+    // Recorder can be much shorter than the NVR's retention. A quiet
+    // sensor history is not evidence of an empty media directory. Visit
+    // each selected day once and revisit only the still-changing day.
     let mut errors = 0;
-    for cam in cameras {
-        let mut days = BTreeSet::new();
-        let mut add = |t: i64| {
-            for tt in [t - 600, t, t + 600] {
-                if let Some(d) = local_date(tt)
-                    && d >= earliest
-                    && d <= today
-                {
-                    days.insert(d);
-                }
-            }
-        };
-        if cam.wildlife {
-            if let Some(rows) = animals.get(&cam.animal_sensor) {
-                for row in rows.iter().filter(|x| x.s == "on") {
-                    if let Some(t) = row.time() {
-                        add(t)
-                    }
-                }
-            } else {
-                for n in 0..=((until - from) / 86400) {
-                    add(until - n * 86400)
-                }
-            }
-        }
-        if cam.replay {
-            for change in changes.iter().filter(|r| {
-                !r.seed
-                    && !r.area.is_empty()
-                    && r.area == cam.area
-                    && (r.source.starts_with("cover.") || r.source.starts_with("event."))
-            }) {
-                add(change.at)
-            }
-        }
-        if cam.delivery {
-            for p in &delivery {
-                add(p.at)
-            }
-        }
-        add(until);
-        for date in days.into_iter().rev() {
-            let key = format!("archive:{}:{date}", cam.entity);
+    let mut date = today;
+    while date >= earliest {
+        for cam in cameras {
+            let key = format!(
+                "archive:{}:{}:{}{}{}:{date}",
+                cam.entity,
+                cam.nvr,
+                u8::from(cam.wildlife),
+                u8::from(cam.delivery),
+                u8::from(cam.replay)
+            );
             let last = db.cursor(&key).await?.unwrap_or_default();
             if last > 0 && ((date < today && local_date(last) > Some(date)) || now() - last < 300) {
                 continue;
             }
+            // Keep a cold import from monopolizing the recorder.
+            tokio::time::sleep(std::time::Duration::from_millis(110)).await;
             let page = day(s, cam, date, tz).await;
             match page {
                 Ok(clips) => {
@@ -277,6 +238,8 @@ pub async fn archive(
                 Err(_) => errors += 1,
             }
         }
+        let Some(day) = date.pred_opt() else { break };
+        date = day;
     }
     ensure!(errors == 0, "some camera history could not be read");
     Ok(())

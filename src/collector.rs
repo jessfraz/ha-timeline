@@ -37,6 +37,7 @@ impl Timeline {
             dashboard: RwLock::new(Overview {
                 timezone: "UTC".to_owned(),
                 history_days: options.history_days,
+                camera_days: options.days,
                 presence: options.presence.clone(),
                 classify: options.classify,
                 packages: options.packages,
@@ -62,6 +63,13 @@ impl Timeline {
                     c.delivery || c.replay
                 }
         })
+    }
+    pub async fn delivery_cameras(&self) -> (String, Vec<Camera>) {
+        let d = self.dashboard.read().await;
+        (
+            d.timezone.clone(),
+            d.cameras.iter().filter(|c| c.delivery).cloned().collect(),
+        )
     }
     pub async fn camera(&self, entity: &str) -> Option<Camera> {
         self.dashboard
@@ -110,13 +118,14 @@ impl Timeline {
             visible.get(&clip.camera).is_some_and(|c| {
                 if clip.kind == "animal" {
                     c.wildlife
+                } else if clip.favorite {
+                    c.delivery || c.replay
                 } else {
                     clip.at >= start
-                        && (clip.favorite
-                            || (c.delivery
-                                && data.deliveries.iter().any(|d| {
-                                    clip.at <= d.at + 600 && clip.at + clip.duration >= d.at - 600
-                                }))
+                        && ((c.delivery
+                            && data.deliveries.iter().any(|d| {
+                                clip.at <= d.at + 600 && clip.at + clip.duration >= d.at - 600
+                            }))
                             || (c.replay
                                 && !c.area.is_empty()
                                 && data.changes.iter().any(|e| {
@@ -223,20 +232,12 @@ impl Timeline {
             let complete = cams.len() == o.cameras().len();
             self.dashboard.write().await.cameras = cams.clone();
             let since = end - 86400 * i64::from(o.days);
-            let scope = self
-                .db
-                .cursor("camera_history")
-                .await?
-                .map_or(since, |n| (n - 86400).max(since));
-            let r = protect::archive(&mut s, &self.db, &cams, tz, scope, end)
+            let r = protect::archive(&mut s, &self.db, &cams, tz, since, end)
                 .await
                 .and_then(|_| {
                     ensure!(complete, "camera not registered");
                     Ok(())
                 });
-            if r.is_ok() {
-                self.db.mark("camera_history", end).await?
-            }
             report(
                 &mut self.dashboard.write().await.status.cameras,
                 r,

@@ -120,3 +120,39 @@ async fn corrections_do_not_duplicate_deliveries() -> anyhow::Result<()> {
     assert!(db.deliveries(0).await?.is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn parcel_search_uses_window_overlap_and_recorder_identity() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = Store::open(&dir.path().join("db")).await?;
+    let at = now() - 86400;
+    let mut detections = vec![];
+    for (index, (t, kind, camera, recorder)) in [
+        (-616, "person", "a", "hub"),
+        (-615, "person", "a", "hub"),
+        (600, "vehicle", "a", "hub"),
+        (601, "package", "a", "hub"),
+        (0, "person", "b", "hub"),
+        (0, "animal", "a", "hub"),
+        (0, "person", "a", "old"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        detections.push(Detection {
+            camera: camera.into(),
+            nvr: recorder.into(),
+            event: index.to_string(),
+            at: at + t,
+            duration: 15,
+            kind: kind.into(),
+        });
+    }
+    db.index(&detections).await?;
+    let hits = db.near("a", "hub", at).await?;
+    assert_eq!(
+        hits.iter().map(|c| c.kind.as_str()).collect::<Vec<_>>(),
+        vec!["vehicle", "person"]
+    );
+    Ok(())
+}
