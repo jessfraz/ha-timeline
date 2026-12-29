@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Make the whole species heading tappable in the field guide, even for a short
+  label like Cat or Ox.
+
 ## 0.1.3
 
 - Show recordings sooner, put filters behind a button and keep video visible

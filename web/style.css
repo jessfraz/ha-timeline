@@ -377,6 +377,9 @@ ha-kit-image-frame[data-image-state="error"]:empty:before {
   align-items: center;
   min-height: 44px;
 }
+.guide .jump {
+  display: flex;
+}
 .map {
   width: 100%;
   border-spacing: 3px;
