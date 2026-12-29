@@ -8,7 +8,7 @@ description = "A local timeline for Home Assistant events and wildlife footage"
 repository = "https://github.com/jessfraz/ha-timeline"
 
 [dependencies]
-ha-app-ui = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.25" }
+ha-app-ui = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.26" }
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 chrono-tz = "0.10"
@@ -33,7 +33,7 @@ tokio = { version = "1", features = ["macros", "process", "fs", "io-util", "rt-m
 uuid = { version = "1", features = ["serde", "v7"] }
 
 [build-dependencies]
-ha-app-ui = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.25" }
+ha-app-ui = { git = "https://github.com/jessfraz/ha-app-kit", tag = "v0.1.26" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["test-util"] }
