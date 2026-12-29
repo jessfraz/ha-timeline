@@ -42,6 +42,9 @@ Recorder alone.
 - `maintenance`: opt in to completed items from
   [Maintenance](https://github.com/jessfraz/ha-maintenance). Timeline keeps
   completions it observes, not an invented history of past services.
+- The Rewind clock sets the end of the event window. The preview shows the
+  latest matching recording at or before that time, labeled with its actual
+  recording time. Select **End** to return to the end of the range.
 - A cover that's already open at the first observation doesn't have a known
   opening time. Rewind shows its baseline without attaching footage to it.
   Use **Range → Saved access clips** to revisit favorites from replay cameras,
@@ -64,6 +67,8 @@ Recorder alone.
   Kaggle and GitHub. The model is run locally on CPU, one clip at a time.
   The image and model cache require several GB of free disk space. Use a
   machine with enough memory to run PyTorch alongside Home Assistant.
+- Select a thumbnail to preview a visit. Select the large frame to play
+  the recording shown, then browse other clips from that encounter.
 - Use **Play all** for every clip in the selection, in time order, or
   **Play highlights** for up to twelve representative clips. Select
   **Overnight** to use sunset and sunrise, or **Favorites** for just the
