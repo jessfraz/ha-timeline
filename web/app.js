@@ -32,17 +32,19 @@ const content = $("content"),
   movie = $("movie");
 const loader = createImageLoader();
 const tabs = {
-  wildlife: "Wildlife TV",
-  rewind: "House Rewind",
-  parcels: "Package Detective",
-  guide: "Field guide",
-  day: "Today",
+  wildlife: { label: "Wildlife", title: "Wildlife TV" },
+  rewind: { label: "Rewind", title: "House Rewind" },
+  parcels: { label: "Parcels", title: "Package Detective" },
+  guide: { label: "Guide", title: "Field guide" },
+  day: { label: "Today", title: "Today" },
 };
 let data,
   encounters = [],
   cameraById = new Map(),
   active = "wildlife",
   navigation;
+let showVisitFilters = false,
+  showEventFilters = false;
 let pageLimit = 24,
   wildlifePeriod = "all",
   speciesFilter = "",
@@ -182,7 +184,7 @@ function refreshLinks() {
   navigation = mountNavigation(nav, {
     label: "Timeline",
     active,
-    items: Object.entries(tabs).map(([id, label]) => ({
+    items: Object.entries(tabs).map(([id, { label }]) => ({
       id,
       label,
       href: routing.url(id).href,
@@ -195,6 +197,8 @@ function refreshLinks() {
 }
 const refresh = button("Refresh", () => load());
 const shell = mountAppShell({
+  viewBar: document.querySelector("nav"),
+  refresh,
   name: "Timeline",
   header: document.querySelector("header"),
   footer: document.querySelector("footer"),
@@ -282,7 +286,7 @@ function render() {
   stopLive();
   loader.reset();
   content.replaceChildren();
-  document.title = tabs[active] + " · Timeline";
+  document.title = tabs[active].title + " · Timeline";
   if (!data.status.history.updated && !data.status.history.problem)
     content.append(paragraph("Reading Home Assistant…"));
   ({ wildlife, rewind, guide: fieldGuide, parcels: packagesView, day: today })[
@@ -321,6 +325,7 @@ function describeClip(c) {
 }
 function showClip(autoplay) {
   const c = playlist[current];
+  dialog.querySelector(".dialog-body").scrollTop = 0;
   describeClip(c);
   $("clipStatus").textContent = "Preparing recording…";
   $("feedback").hidden = true;
@@ -466,12 +471,14 @@ dialog.onclose = () => {
   movie.removeAttribute("poster");
   movie.load();
   const id = lastFocus?.dataset.clip;
+  const action = lastFocus?.id;
   if (lastFocus?.isConnected) lastFocus.focus({ preventScroll: true });
   encounters = groupClips(visibleWildlife(data));
   if (reviewsChanged || ["wildlife", "guide"].includes(active)) {
     render();
     (
       (id && content.querySelector('[data-clip="' + CSS.escape(id) + '"]')) ||
+      (action && $(action)) ||
       content.querySelector("button:not([disabled])")
     )?.focus({ preventScroll: true });
   }
@@ -544,6 +551,26 @@ function showMore(length) {
   });
   content.append(el("div", "more", b));
 }
+function filterToggle(name, panel, open, changed) {
+  panel.id = name;
+  const toggle = button(
+    "",
+    () => {
+      panel.hidden = !panel.hidden;
+      changed(!panel.hidden);
+      update();
+    },
+    "quiet filter-toggle",
+  );
+  toggle.setAttribute("aria-controls", name);
+  function update() {
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    toggle.textContent = panel.hidden ? "Filters" : "Hide filters";
+  }
+  panel.hidden = !open;
+  update();
+  return toggle;
+}
 function wildlife() {
   const last = overnight(data);
   const available = guide(encounters).map((s) => [s.name, cap(s.name)]);
@@ -560,25 +587,25 @@ function wildlife() {
     if (wildlifePeriod === "week") return e.end >= data.now - 7 * 86400;
     return true;
   });
-  const controls = el(
+  const periods = [
+    ["all", "All visits"],
+    ["night", "Overnight"],
+    ["week", "Past 7 days"],
+    ["saved", "Favorites"],
+  ];
+  const filters = el(
     "div",
-    "actions",
+    "filters visit-filters",
     control(
       "Show",
-      choices(
-        [
-          ["all", "All visits"],
-          ["night", "Overnight"],
-          ["week", "Past 7 days"],
-          ["saved", "Favorites"],
-        ],
-        wildlifePeriod,
-        (v) => {
-          wildlifePeriod = v;
-          pageLimit = 24;
-          render();
-        },
-      ),
+      choices(periods, wildlifePeriod, (v) => {
+        wildlifePeriod = v;
+        pageLimit = 24;
+        render();
+        $("visitFilters")
+          .querySelector("select")
+          ?.focus({ preventScroll: true });
+      }),
     ),
     control(
       "Species",
@@ -586,35 +613,56 @@ function wildlife() {
         speciesFilter = v;
         pageLimit = 24;
         render();
+        $("visitFilters")
+          .querySelector("label:last-child select")
+          ?.focus({ preventScroll: true });
       }),
     ),
-    playButton("Play highlights", highlights(filtered)),
-    playButton("Play all", fullReel(filtered), "quiet"),
   );
+  const toggle = filterToggle(
+    "visitFilters",
+    filters,
+    showVisitFilters,
+    (open) => {
+      showVisitFilters = open;
+    },
+  );
+  const summary = [
+    count(filtered.length, "encounter"),
+    speciesFilter && cap(speciesFilter),
+    wildlifePeriod !== "all" &&
+      periods.find(([id]) => id === wildlifePeriod)?.[1],
+    data.status.pending && data.status.pending + " processing",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const best = playButton("Play highlights", highlights(filtered));
+  best.id = "highlights";
+  const all = playButton("Play all", fullReel(filtered), "quiet");
+  all.id = "reel";
+  const controls = el("div", "watch-actions", best, all);
   const visible = data.cameras.filter((c) => c.wildlife);
-  if (visible.length)
-    controls.append(
-      button(
-        liveOpen ? "Hide live" : "Watch live",
-        () => {
-          liveOpen = !liveOpen;
-          render();
-        },
-        "quiet live-toggle",
-      ),
+  if (visible.length) {
+    const live = button(
+      liveOpen ? "Hide live" : "Watch live",
+      () => {
+        liveOpen = !liveOpen;
+        render();
+        content.querySelector(".live-toggle")?.focus({ preventScroll: true });
+      },
+      "quiet live-toggle",
     );
+    live.setAttribute("aria-expanded", String(liveOpen));
+    controls.append(live);
+  }
   content.append(
     el(
       "div",
-      "title-line",
-      title(
-        "Wildlife TV",
-        count(filtered.length, "encounter") +
-          (data.status.pending
-            ? " · " + data.status.pending + " processing"
-            : ""),
-      ),
+      "watch-heading",
+      title("Wildlife TV", summary),
+      toggle,
       controls,
+      filters,
     ),
   );
   nudgeWarning(data.status.cameras);
@@ -856,7 +904,7 @@ function rewind() {
     content.append(
       el(
         "div",
-        "title-line",
+        "title-line rewind-heading",
         title("House Rewind", count(saved.length, "saved access clip")),
         controls,
       ),
@@ -905,10 +953,10 @@ function rewind() {
   content.append(
     el(
       "div",
-      "title-line",
+      "title-line rewind-heading",
       title(
         "House Rewind",
-        day(from) + " · " + clock(from) + " to " + date(to),
+        date(from) + " to " + date(to),
       ),
       controls,
     ),
@@ -963,7 +1011,18 @@ function rewind() {
     control("Search", f),
     control("Category", kind),
   );
-  content.append(el("section", "panel", header, details), toolbar, feed);
+  const toggle = filterToggle(
+    "eventFilters",
+    toolbar,
+    showEventFilters || !!(typeFilter || search),
+    (open) => {
+      showEventFilters = open;
+    },
+  );
+  content.append(
+    el("section", "panel transport", header, details, toggle, toolbar),
+    feed,
+  );
   function previewState() {
     const at = Number(slider.value);
     selected.textContent = day(at) + " · " + clock(at, true);
@@ -998,7 +1057,12 @@ function rewind() {
       ),
       search,
     );
-    feed.append(sectionTitle(count(events.length, "event")));
+    const results = [
+      count(events.length, "event"),
+      typeFilter,
+      search && "“" + search + "”",
+    ].filter(Boolean);
+    feed.append(sectionTitle(results.join(" · ")));
     if (!events.length)
       feed.append(notice("No recorded matches in this window."));
     for (const item of events.slice(0, pageLimit)) feed.append(story(item));
@@ -1111,8 +1175,18 @@ function packageLookup(deliveries) {
     }
   };
   show();
-  content.append(el("section", "panel lookup", form, message, result));
+  const lookup = el(
+    "details",
+    "panel lookup",
+    el("summary", "", "Find footage by time"),
+    form,
+    message,
+    result,
+  );
+  lookup.open = !deliveries.length || !!chosenTime;
+  content.append(lookup);
   return (at) => {
+    lookup.open = true;
     chosenTime = localMinute(at);
     input.value = chosenTime;
     show();
@@ -1125,7 +1199,7 @@ function packagesView() {
   content.append(
     title(
       "Package Detective",
-      "Carrier scans with camera recordings from the surrounding 10 minutes on each side.",
+      "Recordings within 10 minutes of each delivery scan.",
     ),
   );
   nudgeWarning(data.status.packages);
@@ -1310,12 +1384,7 @@ function metric(label, value, description) {
   );
 }
 function today() {
-  content.append(
-    title(
-      "Today",
-      "Based on current readings, forecast conditions and recorded history.",
-    ),
-  );
+  content.append(title("Today", "Local weather and household energy use."));
   const walk = data.walk;
   content.append(sectionTitle("Walk the dogs"));
   nudgeWarning(data.status.forecasts);

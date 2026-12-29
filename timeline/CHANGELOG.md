@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Show recordings sooner, put filters behind a button and keep video visible
+  beside the controls in landscape. Fit Rewind and the delivery time picker on
+  narrow screens.
+
 ## 0.1.2
 
 - Play every angle in time order, or just the recordings you saved. Pause the
