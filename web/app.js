@@ -4,6 +4,7 @@ import {
   createViewMenu,
   setButtonIcon,
   createAppNavigation,
+  adaptDisclosure,
   createImageLoader,
   setButtonBusy,
   dismissOnBackdrop,
@@ -1043,10 +1044,15 @@ function rewind() {
   slider.setAttribute("aria-label", "Rewind to time");
   const selected = el("output", "instant");
   const state = el("div", "snapshot");
+  state.tabIndex = 0;
+  state.setAttribute("role", "region");
+  state.setAttribute("aria-labelledby", "stateTitle");
+  const stateTitle = el("summary", "", "House at this time");
+  stateTitle.id = "stateTitle";
   const details = el(
     "details",
-    "statePanel",
-    el("summary", "", "House at this time"),
+    "statePanel kit-disclosure",
+    stateTitle,
     state,
   );
   const reset = button("End", () => {
@@ -1106,10 +1112,14 @@ function rewind() {
       showEventFilters = open;
     },
   );
-  content.append(
-    el("section", "panel transport", toggle, toolbar, scene, header, history, details),
-    feed,
+  const overview = el(
+    "div",
+    "kit-overview",
+    el("div", "playhead", scene, header, history),
+    details,
   );
+  adaptDisclosure(details);
+  content.append(el("section", "panel transport", toggle, toolbar, overview), feed);
   function previewState() {
     const at = Number(slider.value);
     selected.textContent = day(at) + " · " + clock(at, true);
