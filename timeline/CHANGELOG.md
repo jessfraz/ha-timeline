@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- Unfold to see recorded state beside the playback controls. The selected time
+  stays put when the screen changes size.
+
 ## 0.1.5
 
 - Start with the footage, then switch between encounters, the field guide and

@@ -1,6 +1,6 @@
 [project]
 name = "ha-timeline"
-version = "0.1.5"
+version = "0.1.6"
 description = "Local, optional wildlife analysis for Timeline"
 requires-python = ">=3.12,<3.13"
 dependencies = [
